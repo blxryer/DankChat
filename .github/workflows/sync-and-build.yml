@@ -1,0 +1,126 @@
+# Custom fork: keep `custom` rebased onto upstream and publish a signed APK as a GitHub Release.
+#
+# - schedule:          rebase onto upstream; if anything changed, force-push (with SYNC_PAT),
+#                      which triggers a push run that does the build. Scheduled runs never build.
+# - push / manual run: sync first; if the sync pushed, the triggered push run builds instead.
+#                      Otherwise build, sign and publish `build-<run_number>`.
+#
+# Secrets: SYNC_PAT, KEYSTORE_B64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+name: Sync upstream and build
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  push:
+    branches: [ custom ]
+  workflow_dispatch:
+
+concurrency:
+  group: sync-and-build
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_REPO: https://github.com/flex3r/DankChat.git
+  UPSTREAM_BRANCH: develop
+
+jobs:
+  sync:
+    name: Rebase onto upstream
+    runs-on: ubuntu-latest
+    outputs:
+      pushed: ${{ steps.rebase.outputs.pushed }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: custom
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_PAT }}
+
+      - name: Rebase custom onto upstream
+        id: rebase
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_REPO"
+          git fetch upstream "$UPSTREAM_BRANCH"
+
+          before=$(git rev-parse HEAD)
+          if ! git rebase "upstream/$UPSTREAM_BRANCH"; then
+            git rebase --abort
+            echo "::error::Rebase onto upstream/$UPSTREAM_BRANCH has conflicts. Nothing was pushed. Resolve it locally (see CLAUDE.md)."
+            exit 1
+          fi
+
+          if [ "$(git rev-parse HEAD)" = "$before" ]; then
+            echo "Already up to date with upstream/$UPSTREAM_BRANCH."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          else
+            git push --force-with-lease="custom:$before" origin HEAD:custom
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build and publish signed APK
+    needs: sync
+    if: github.event_name != 'schedule' && needs.sync.outputs.pushed != 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: custom
+
+      # Keep in sync with upstream's .github/workflows/android.yml
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '25.0.5+100000002.0.LTS'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # app/build.gradle.kts signs release builds with app/keystore/DankChat.jks + SIGNING_* env vars
+      - name: Decode keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          mkdir -p app/keystore
+          echo "$KEYSTORE_B64" | base64 -d > app/keystore/DankChat.jks
+
+      - name: Build signed release apk
+        run: bash ./gradlew :app:assembleRelease
+        env:
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+
+      - name: Verify signature
+        run: |
+          apk=app/build/outputs/apk/release/DankChat-release.apk
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs "$apk"
+          cp "$apk" DankChat-custom.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: build-${{ github.run_number }}
+        run: |
+          version=$(grep 'versionName' app/build.gradle.kts | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          sha=$(git rev-parse HEAD)
+          gh release create "$TAG" DankChat-custom.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$sha" \
+            --title "DankChat custom v${version} (${TAG})" \
+            --notes "Upstream v${version} + custom changes, commit ${sha::7}." \
+            --latest
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f app/keystore/DankChat.jks
