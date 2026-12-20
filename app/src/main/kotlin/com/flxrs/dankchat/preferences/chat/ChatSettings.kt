@@ -38,6 +38,7 @@ data class ChatSettings(
     val alwaysShowPinnedMessage: Boolean = false,
     val showStreamTitleInLiveMessage: Boolean = false,
     val sharedChatMigration: Boolean = false,
+    val sevenTVCdnHost: String = com.flxrs.dankchat.data.api.seventv.SevenTVCdn.DEFAULT_HOST,
 ) {
     @Transient
     val visibleBadgeTypes = visibleBadges.map { BadgeType.entries[it.ordinal] }

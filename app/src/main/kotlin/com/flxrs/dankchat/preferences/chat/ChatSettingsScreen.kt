@@ -424,6 +424,7 @@ private fun SevenTVCategory(
             isChecked = sevenTVLiveEmoteUpdates,
             onClick = { onInteraction(ChatSettingsInteraction.LiveEmoteUpdates(it)) },
         )
+        SevenTVCdnPreferenceItem(isEnabled = enabled)
         PreferenceItem(
             title = stringResource(R.string.preference_battery_pause_7tv_title),
             onClick = onNavToBattery,
