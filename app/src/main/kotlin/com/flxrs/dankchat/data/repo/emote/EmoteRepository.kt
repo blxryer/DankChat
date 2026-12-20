@@ -1158,7 +1158,7 @@ class EmoteRepository(
             return null
         }
 
-        val base = "${data.host.url}/".withLeadingHttps
+        val base = "${com.flxrs.dankchat.data.api.seventv.SevenTVCdn.rewrite(data.host.url, chatSettingsDataStore.current().sevenTVCdnHost)}/".withLeadingHttps
         val files =
             data.host.files
                 .filter { it.format == "WEBP" }
