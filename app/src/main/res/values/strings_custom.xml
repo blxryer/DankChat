@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Custom fork strings -->
+    <string name="custom_preference_7tv_cdn_title" translatable="false">7TV CDN host</string>
+    <string name="custom_preference_7tv_cdn_hint" translatable="false">Saving restarts the app to reload emotes.</string>
+    <string name="custom_preference_7tv_cdn_save" translatable="false">Save &amp; restart</string>
+</resources>
